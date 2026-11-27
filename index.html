@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GeoCalc — Kalkulator Mekanika Tanah</title>
+<style>
+:root{--bg:#f3f0e9;--panel:#fffdf9;--ink:#1e2a2e;--mut:#667378;--line:#d9d2c4;--soil:#e3d3b4;--soil2:#c9b48a;--acc:#b4532a;--teal:#2f6f73;--water:#3b82c4;--ok:#2e7d4f;--bad:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#15191b;--panel:#1e2427;--ink:#e8e4da;--mut:#98a3a6;--line:#364045;--soil:#4a4133;--soil2:#6b5c41;--acc:#e0825a;--teal:#5fb3b8;--water:#6aa9e0;--ok:#6cc48f;--bad:#f0807a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+.brand b{font-size:18px;letter-spacing:.02em}.brand span{color:var(--mut);margin-left:10px;font-size:12px}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:transparent;color:var(--ink);padding:6px 12px;border-radius:6px}
+button:hover{border-color:var(--acc)}
+nav{display:flex;flex-wrap:wrap;gap:6px;padding:10px 20px;border-bottom:1px solid var(--line)}
+nav button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+main{display:grid;grid-template-columns:320px minmax(0,1fr);gap:16px;padding:16px 20px;max-width:1400px;margin:auto}
+@media (max-width:860px){main{grid-template-columns:1fr}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.out{display:grid;gap:16px;min-width:0}
+h2{margin:0 0 4px;font-size:16px}h3{margin:14px 0 6px;font-size:14px;color:var(--teal)}
+.desc{color:var(--mut);font-size:12.5px;margin:0 0 12px}
+.fld{display:grid;grid-template-columns:1fr 96px 46px;align-items:center;gap:6px;margin-bottom:7px}
+.fld label{font-size:13px}.fld small{color:var(--mut);font-size:11.5px}
+input,select{font:inherit;width:100%;padding:5px 7px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font-variant-numeric:tabular-nums}
+.fld select{grid-column:2/4}
+input:focus,select:focus,button:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
+#kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.kpi small{color:var(--mut);display:block;font-size:11.5px}
+.kpi b{font-size:21px;font-variant-numeric:tabular-nums}.kpi i{font-style:normal;color:var(--mut);font-size:12px;margin-left:4px}
+.kpi.ok{border-color:var(--ok)}.kpi.ok b{color:var(--ok)}.kpi.bad{border-color:var(--bad)}.kpi.bad b{color:var(--bad)}
+canvas{width:100%;display:block}
+.cap{color:var(--mut);font-size:12px;margin-top:6px}
+.eq{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;background:var(--bg);border-left:3px solid var(--teal);padding:6px 10px;margin:4px 0;border-radius:0 6px 6px 0;overflow-x:auto;white-space:pre}
+.note{color:var(--mut);font-size:12.5px}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}
+th,td{border-bottom:1px solid var(--line);padding:4px 8px;text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}th{color:var(--mut);font-weight:600}
+tr.hl td{font-weight:700;color:var(--acc)}
+.err{color:var(--bad);font-weight:600}
+details summary{cursor:pointer;color:var(--teal);margin:8px 0}
+footer{color:var(--mut);font-size:12px;padding:10px 20px 30px;max-width:1400px;margin:auto}
+@media print{nav,header button{display:none}main{grid-template-columns:1fr}body{background:#fff}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><b>GeoCalc</b><span>Mekanika tanah · metode analitis &amp; kesetimbangan batas</span></div>
+  <button onclick="window.print()">Cetak / PDF</button>
+</header>
+<nav id="nav"></nav>
+<main>
+  <section class="panel"><h2 id="mt"></h2><p class="desc" id="md"></p><form id="form" onsubmit="return false"></form></section>
+  <section class="out">
+    <div id="kpis"></div>
+    <div class="panel"><canvas id="cv"></canvas><div class="cap" id="cap"></div></div>
+    <div class="panel" id="steps"></div>
+  </section>
+</main>
+<footer>Satuan SI (m, kN, kPa, derajat). γw = 9,81 kN/m³. Alat bantu perhitungan awal — bukan elemen hingga (FEM). Hasil wajib diverifikasi oleh insinyur geoteknik terhadap data penyelidikan tanah dan standar yang berlaku (mis. SNI 8460:2017).</footer>
+
+<script>
+"use strict";
+const GW=9.81, PI=Math.PI;
+const rad=d=>d*PI/180, deg=r=>r*180/PI;
+const fx=(x,d=2)=>Number.isFinite(x)?x.toFixed(d):'—';
+const eq=s=>`<div class="eq">${s}</div>`;
+const need=(c,m)=>{if(!c)throw new Error(m)};
+
+/* ================= 1. DAYA DUKUNG ================= */
+function bcN(method,phi){
+  const t=Math.tan(phi);let Nq,Nc,Ng;
+  if(method==='terzaghi'){
+    if(phi<1e-6){Nq=1;Nc=5.7;Ng=0}
+    else{Nq=Math.exp(2*(0.75*PI-phi/2)*t)/(2*Math.cos(PI/4+phi/2)**2);Nc=(Nq-1)/t;Ng=2*(Nq+1)*t/(1+0.4*Math.sin(4*phi))}
+  }else{
+    Nq=Math.exp(PI*t)*Math.tan(PI/4+phi/2)**2;Nc=phi<1e-6?5.14:(Nq-1)/t;
+    Ng=method==='meyerhof'?(Nq-1)*Math.tan(1.4*phi):method==='hansen'?1.5*(Nq-1)*t:2*(Nq+1)*t;
+  }
+  return{Nq,Nc,Ng};
+}
+function bearingCalc(v,method){
+  const phi=rad(v.phi),B=v.B,sh=v.shape,Lr=sh==='rect'?Math.max(v.L,B):B;
+  const BL=sh==='strip'?0:sh==='rect'?B/Lr:1;
+  const N=bcN(method,phi),gsub=v.gs-GW;let q,ge,wc;
+  if(v.Dw<=v.Df){q=v.g*v.Dw+gsub*(v.Df-v.Dw);ge=gsub;wc=1}
+  else if(v.Dw<v.Df+B){q=v.g*v.Df;ge=gsub+(v.Dw-v.Df)/B*(v.g-gsub);wc=2}
+  else{q=v.g*v.Df;ge=v.g;wc=3}
+  let sc=1,sq=1,sg=1,dc=1,dq=1,dg=1;
+  if(method==='terzaghi'){
+    if(sh==='square'){sc=1.3;sg=0.8}else if(sh==='circle'){sc=1.3;sg=0.6}else if(sh==='rect'){sc=1+0.3*BL;sg=1-0.2*BL}
+  }else if(method==='meyerhof'){
+    const Kp=Math.tan(PI/4+phi/2)**2;
+    sc=1+0.2*Kp*BL;dc=1+0.2*Math.sqrt(Kp)*v.Df/B;
+    if(v.phi>=10){sq=sg=1+0.1*Kp*BL;dq=dg=1+0.1*Math.sqrt(Kp)*v.Df/B}
+  }else{
+    const k=v.Df/B<=1?v.Df/B:Math.atan(v.Df/B);
+    sc=1+N.Nq/N.Nc*BL;sq=1+BL*(method==='hansen'?Math.sin(phi):Math.tan(phi));sg=1-0.4*BL;
+    dc=1+0.4*k;dq=1+2*Math.tan(phi)*(1-Math.sin(phi))**2*k;
+  }
+  const t1=v.c*N.Nc*sc*dc,t2=q*N.Nq*sq*dq,t3=0.5*ge*B*N.Ng*sg*dg,qu=t1+t2+t3;
+  const A=sh==='strip'?B:sh==='square'?B*B:sh==='circle'?PI*B*B/4:B*Lr;
+  return{...N,q,ge,wc,sc,sq,sg,dc,dq,dg,t1,t2,t3,qu,qa:qu/v.FS,qnet:(qu-q)/v.FS,A,BL,Lr};
+}
+const BCM={terzaghi:'Terzaghi (1943)',meyerhof:'Meyerhof (1963)',hansen:'Hansen (1970)',vesic:'Vesić (1973)'};
+function bearingRun(v){
+  need(v.B>0&&v.FS>0&&v.Df>=0&&v.Dw>=0,'B, FS harus > 0; Df, Dw ≥ 0');need(v.phi>=0&&v.phi<=45,'φ harus 0–45°');need(v.gs>GW,'γsat harus > 9,81');
+  const r=bearingCalc(v,v.method),strip=v.shape==='strip',uA=strip?'kN/m':'kN';
+  const qapp=v.P/r.A,util=qapp/r.qa;
+  const wtxt=['',`Kasus 1 — muka air di atas/tepat dasar pondasi (Dw ≤ Df)
+q    = γ·Dw + γ'·(Df − Dw) = ${fx(v.g)}·${fx(v.Dw)} + ${fx(v.gs-GW)}·${fx(v.Df-v.Dw)} = ${fx(r.q)} kPa
+γeff = γ' = γsat − γw = ${fx(r.ge)} kN/m³`,
+`Kasus 2 — muka air di antara Df dan Df + B
+q    = γ·Df = ${fx(r.q)} kPa
+γeff = γ' + (Dw − Df)/B·(γ − γ') = ${fx(r.ge)} kN/m³`,
+`Kasus 3 — muka air lebih dalam dari Df + B (tidak berpengaruh)
+q    = γ·Df = ${fx(v.g)}·${fx(v.Df)} = ${fx(r.q)} kPa
+γeff = γ = ${fx(r.ge)} kN/m³`][r.wc];
+  const nfo={terzaghi:`Nq = e^[2(3π/4 − φ/2)·tanφ] / [2·cos²(45° + φ/2)]
+Nc = (Nq − 1)·cotφ        (φ = 0 → 5,7)
+Nγ ≈ 2(Nq + 1)·tanφ / (1 + 0,4·sin4φ)   [pendekatan Coduto]`,
+meyerhof:`Nq = e^(π·tanφ)·tan²(45° + φ/2)
+Nc = (Nq − 1)·cotφ        (φ = 0 → 5,14)
+Nγ = (Nq − 1)·tan(1,4φ)`,
+hansen:`Nq = e^(π·tanφ)·tan²(45° + φ/2)
+Nc = (Nq − 1)·cotφ
+Nγ = 1,5·(Nq − 1)·tanφ`,
+vesic:`Nq = e^(π·tanφ)·tan²(45° + φ/2)
+Nc = (Nq − 1)·cotφ
+Nγ = 2·(Nq + 1)·tanφ`}[v.method];
+  let cmp='';for(const m in BCM){const x=bearingCalc(v,m);cmp+=`<tr class="${m===v.method?'hl':''}"><td>${BCM[m]}</td><td>${fx(x.Nc)}</td><td>${fx(x.Nq)}</td><td>${fx(x.Ng)}</td><td>${fx(x.qu,1)}</td><td>${fx(x.qa,1)}</td></tr>`}
+  const steps=`<h2>Langkah perhitungan — ${BCM[v.method]}</h2>
+<h3>1. Faktor daya dukung (φ = ${fx(v.phi,1)}°)</h3>${eq(nfo)}${eq(`Nc = ${fx(r.Nc)}   Nq = ${fx(r.Nq)}   Nγ = ${fx(r.Ng)}`)}
+<h3>2. Koreksi muka air tanah</h3>${eq(wtxt)}
+<h3>3. Faktor bentuk (s) dan kedalaman (d)</h3>${eq(`B/L = ${fx(r.BL)}   Df/B = ${fx(v.Df/v.B)}
+sc = ${fx(r.sc,3)}   sq = ${fx(r.sq,3)}   sγ = ${fx(r.sg,3)}
+dc = ${fx(r.dc,3)}   dq = ${fx(r.dq,3)}   dγ = ${fx(r.dg,3)}`)}
+<p class="note">${v.method==='terzaghi'?'Terzaghi: tanpa faktor kedalaman; faktor bentuk ditulis setara (persegi 1,3 & 0,4γBNγ; lingkaran 1,3 & 0,3γBNγ).':'Beban dianggap vertikal dan sentris (faktor inklinasi = 1).'}</p>
+<h3>4. Daya dukung ultimit</h3>${eq(`qult = c·Nc·sc·dc + q·Nq·sq·dq + 0,5·γeff·B·Nγ·sγ·dγ
+     = ${fx(v.c)}·${fx(r.Nc)}·${fx(r.sc,3)}·${fx(r.dc,3)} + ${fx(r.q)}·${fx(r.Nq)}·${fx(r.sq,3)}·${fx(r.dq,3)} + 0,5·${fx(r.ge)}·${fx(v.B)}·${fx(r.Ng)}·${fx(r.sg,3)}·${fx(r.dg,3)}
+     = ${fx(r.t1,1)} + ${fx(r.t2,1)} + ${fx(r.t3,1)}
+     = ${fx(r.qu,1)} kPa`)}
+<h3>5. Daya dukung izin</h3>${eq(`qall (bruto) = qult / FS = ${fx(r.qu,1)} / ${fx(v.FS,1)} = ${fx(r.qa,1)} kPa
+qall (neto)  = (qult − q) / FS = ${fx(r.qnet,1)} kPa
+A    = ${fx(r.A,3)} ${strip?'m²/m':'m²'}
+Qall = qall·A = ${fx(r.qa*r.A,1)} ${uA}`)}
+<h3>6. Cek beban kerja</h3>${eq(`q_kerja = P / A = ${fx(v.P,1)} / ${fx(r.A,3)} = ${fx(qapp,1)} kPa
+Rasio   = q_kerja / qall = ${fx(util,2)}  → ${util<=1?'OK (≤ 1,0)':'TIDAK OK (> 1,0)'}`)}
+<h3>Perbandingan metode</h3><div class="tw"><table><tr><th>Metode</th><th>Nc</th><th>Nq</th><th>Nγ</th><th>qult (kPa)</th><th>qall (kPa)</th></tr>${cmp}</table></div>`;
+  return{kpis:[['qult',fx(r.qu,1),'kPa'],['qall = qult/FS',fx(r.qa,1),'kPa'],['Qall',fx(r.qa*r.A,1),uA],['Rasio beban',fx(util,2),'',util<=1?'ok':'bad']],steps,
+    cap:'Sketsa pondasi, muka air tanah dan bidang runtuh (skematik, tidak berskala terhadap φ secara eksak).',
+    draw(c,W,H,C){
+      const B=v.B,Df=v.Df,T=fit(W,H,-3.2*B,3.2*B,-(Df+2.2*B),0.9*B);
+      c.fillStyle=C.soil;c.fillRect(0,T.Y(0),W,H);
+      if(v.Dw<Df+2.2*B){c.fillStyle=C.water+'33';c.fillRect(0,T.Y(-v.Dw),W,H);c.strokeStyle=C.water;c.setLineDash([6,4]);line(c,0,T.Y(-v.Dw),W,T.Y(-v.Dw));c.setLineDash([]);c.fillStyle=C.water;c.fillText('▽ MAT, Dw = '+fx(v.Dw)+' m',8,T.Y(-v.Dw)-5)}
+      c.strokeStyle=C.ink;c.lineWidth=1.5;line(c,0,T.Y(0),W,T.Y(0));
+      const wd=B/2*Math.tan(PI/4+rad(v.phi)/2),ex=Math.min(3*B,B/2+1.3*B*(1+Math.tan(rad(v.phi))));
+      c.strokeStyle=C.acc;c.setLineDash([5,4]);c.beginPath();
+      c.moveTo(T.X(-B/2),T.Y(-Df));c.lineTo(T.X(0),T.Y(-Df-wd));c.lineTo(T.X(B/2),T.Y(-Df));
+      for(const s of[-1,1]){c.moveTo(T.X(0),T.Y(-Df-wd));c.quadraticCurveTo(T.X(s*ex*0.7),T.Y(-Df-wd*1.15),T.X(s*ex),T.Y(-Df));c.lineTo(T.X(s*ex),T.Y(0))}
+      c.stroke();c.setLineDash([]);
+      const th=Math.min(0.25*B,Math.max(Df,0.1*B));c.fillStyle=C.mut;c.fillRect(T.X(-B/2),T.Y(-Df+th),B*T.s,th*T.s);c.fillRect(T.X(-0.12*B),T.Y(0.7*B),0.24*B*T.s,(0.7*B+Df-th)*T.s);
+      c.fillStyle=C.ink;c.textAlign='center';c.fillText('B = '+fx(B)+' m',T.X(0),T.Y(-Df)+16);
+      c.textAlign='left';c.fillText('Df = '+fx(Df)+' m',T.X(B/2)+8,T.Y(-Df/2)+4);
+      c.fillStyle=C.acc;c.fillText('qult = '+fx(r.qu,0)+' kPa',T.X(-3*B),T.Y(-Df-wd)+4);
+    }};
+}
+
+/* ================= 2. STABILITAS LERENG ================= */
+function slopeRun(v){
+  need(v.H>0&&v.beta>5&&v.beta<89,'H > 0 dan 5° < β < 89°');need(v.ru>=0&&v.ru<0.8,'ru harus 0–0,8');need(v.c>0||v.phi>0,'c dan φ tidak boleh keduanya nol');need(v.D>=0,'D ≥ 0');
+  const H=v.H,L=H/Math.tan(rad(v.beta)),tp=Math.tan(rad(v.phi)),c0=v.c,g=v.g,ru=v.ru,D=v.D,ns=Math.max(10,Math.min(80,Math.round(v.n)));
+  const gy=x=>x<=0?0:x>=L?H:x*H/L;
+  function ev(xc,yc,R,detail){
+    if(yc-R<-D-1e-6)return null;
+    const F=x=>{const d=R*R-(x-xc)*(x-xc);return d<=0?-1:gy(x)-(yc-Math.sqrt(d))};
+    const N=100,x0=xc-R,dx=2*R/N;let a=-1,ba=-1,bb=-1;
+    for(let i=0;i<=N+1;i++){const p=i<=N&&F(x0+i*dx)>1e-9;if(p&&a<0)a=i;if(!p&&a>=0){if(i-1-a>bb-ba){ba=a;bb=i-1}a=-1}}
+    if(ba<0||bb-ba<2)return null;
+    const bis=(lo,hi)=>{for(let k=0;k<22;k++){const m=(lo+hi)/2;if(F(m)>0)hi=m;else lo=m}return(lo+hi)/2};
+    const xL=bis(x0+(ba-1)*dx,x0+ba*dx),xR=x0+bb*dx+dx-(bis(-(x0+(bb+1)*dx),-(x0+bb*dx))+x0+bb*dx+dx);
+    return ev2(xc,yc,R,xL,xR,detail);
+  }
+  function ev2(xc,yc,R,xL,xR,detail){
+    if(gy(xR)-gy(xL)<0.15*H)return null;
+    const b=(xR-xL)/ns,S=[];let drv=0,rf=0;
+    for(let i=0;i<ns;i++){const xm=xL+(i+0.5)*b,d=R*R-(xm-xc)**2;if(d<=0)return null;
+      const h=Math.max(0,gy(xm)-(yc-Math.sqrt(d))),W=g*h*b,sa=(xm-xc)/R,ca=Math.sqrt(1-sa*sa),u=ru*g*h;
+      if(ca<0.05)return null;
+      drv+=W*sa;rf+=c0*b/ca+Math.max(0,W*ca-u*b/ca)*tp;S.push({xm,b,h,W,sa,ca,u})}
+    if(drv<=1e-6)return null;
+    const Ff=rf/drv;let Fb=Ff>0.05?Ff:1,okb=true;
+    for(let it=0;it<60;it++){let s=0;for(const z of S){const m=z.ca+z.sa*tp/Fb;if(m<0.1){okb=false;break}s+=(c0*z.b+(z.W-z.u*z.b)*tp)/m}
+      if(!okb)break;const Fn=s/drv;if(Math.abs(Fn-Fb)<1e-5){Fb=Fn;break}Fb=Fn}
+    if(!okb)return null;
+    return{Fb,Ff,xc,yc,R,xL,xR,drv,S:detail?S:null};
+  }
+  // perbaikan batas kanan: cari ulang dengan bisection sederhana
+  function ends(xc,yc,R){
+    const F=x=>{const d=R*R-(x-xc)*(x-xc);return d<=0?-1:gy(x)-(yc-Math.sqrt(d))};
+    const N=100,x0=xc-R,dx=2*R/N;let a=-1,ba=-1,bb=-1;
+    for(let i=0;i<=N+1;i++){const p=i<=N&&F(x0+i*dx)>1e-9;if(p&&a<0)a=i;if(!p&&a>=0){if(i-1-a>bb-ba){ba=a;bb=i-1}a=-1}}
+    if(ba<0||bb-ba<2)return null;
+    let lo=x0+(ba-1)*dx,hi=x0+ba*dx;for(let k=0;k<22;k++){const m=(lo+hi)/2;if(F(m)>0)hi=m;else lo=m}const xL=(lo+hi)/2;
+    lo=x0+bb*dx;hi=x0+(bb+1)*dx;for(let k=0;k<22;k++){const m=(lo+hi)/2;if(F(m)>0)lo=m;else hi=m}
+    return[xL,(lo+hi)/2];
+  }
+  const E=(xc,yc,R,det)=>{if(yc-R<-D-1e-6)return null;const e=ends(xc,yc,R);return e?ev2(xc,yc,R,e[0],e[1],det):null};
+  const key=v.method==='bishop'?'Fb':'Ff',Sx=Math.max(L,H),nx=26,ny=26,nr=16;
+  const gx0=L/2-1.6*Sx,gx1=L/2+1.6*Sx,gy0=H+0.05*Sx,gy1=H+3.2*Sx,grid=[];let best=null,edge=false;
+  for(let i=0;i<nx;i++)for(let j=0;j<ny;j++){
+    const xc=gx0+(gx1-gx0)*i/(nx-1),yc=gy0+(gy1-gy0)*j/(ny-1);let m=null;
+    const tryR=R=>{const r=E(xc,yc,R,false);if(r&&r[key]>0&&(!m||r[key]<m[key]))m=r};
+    for(let k=0;k<nr;k++)tryR(yc-(-D+(0.85*H+D)*k/(nr-1)));
+    tryR(Math.hypot(xc,yc));
+    grid.push({xc,yc,F:m?m[key]:null});
+    if(m&&(!best||m[key]<best[key])){best=m;edge=i===0||j===0||i===nx-1||j===ny-1}
+  }
+  need(best,'Tidak ditemukan bidang longsor yang valid — periksa input.');
+  // penghalusan lokal di sekitar pusat kritis
+  {const sx=(gx1-gx0)/(nx-1),sy=(gy1-gy0)/(ny-1),b0={...best};
+   for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++)for(let k=-4;k<=4;k++){const yc=b0.yc+j*sy/5;if(yc<=H)continue;const r=E(b0.xc+i*sx/5,yc,b0.R+k*0.02*H,false);if(r&&r[key]>0&&r[key]<best[key])best=r}}
+  best=E(best.xc,best.yc,best.R,true);
+  const FS=best[key],ok=FS>=v.FSreq;
+  let rows='';best.S.forEach((z,i)=>{const al=deg(Math.asin(z.sa)),m=z.ca+z.sa*tp/best.Fb;
+    rows+=`<tr><td>${i+1}</td><td>${fx(z.b)}</td><td>${fx(z.h)}</td><td>${fx(z.W,1)}</td><td>${fx(al,1)}</td><td>${fx(z.u,1)}</td><td>${fx(z.W*z.sa,1)}</td><td>${fx(m,3)}</td><td>${fx((c0*z.b+(z.W-z.u*z.b)*tp)/m,1)}</td></tr>`});
+  const steps=`<h2>Langkah perhitungan — metode irisan</h2>
+<h3>1. Geometri</h3>${eq(`H = ${fx(H)} m   β = ${fx(v.beta,1)}°   L = H/tanβ = ${fx(L)} m   (≈ ${fx(L/H,2)}H : 1V)
+Lapisan keras: ${fx(D)} m di bawah kaki lereng`)}
+<h3>2. Pencarian lingkaran kritis</h3><p class="note">Grid ${nx}×${ny} pusat lingkaran × ${nr+1} jari-jari per pusat (≈ ${nx*ny*(nr+1)} lingkaran coba), lalu dihaluskan di sekitar nilai minimum. Tiap titik pada gambar diwarnai menurut FS minimumnya.</p>
+${eq(`Pusat kritis: xc = ${fx(best.xc)} m, yc = ${fx(best.yc)} m, R = ${fx(best.R)} m
+Masuk (puncak) x = ${fx(best.xR)} m   Keluar (kaki) x = ${fx(best.xL)} m   Jumlah irisan = ${ns}`)}
+${edge?'<p class="err">Peringatan: pusat kritis berada di tepi grid pencarian — FS minimum sebenarnya bisa lebih kecil. Ubah kedalaman lapisan keras atau periksa geometri.</p>':''}
+<h3>3. Tiap irisan</h3>${eq(`W = γ·h·b      sinα = (xm − xc)/R      u = ru·γ·h      l = b/cosα`)}
+<h3>4. Faktor keamanan</h3>${eq(`Fellenius:  FS = Σ[c'·l + (W·cosα − u·l)·tanφ'] / Σ(W·sinα) = ${fx(best.Ff,3)}
+
+Bishop:     FS = Σ{[c'·b + (W − u·b)·tanφ'] / mα} / Σ(W·sinα)
+            mα = cosα + sinα·tanφ'/FS      (iterasi sampai |ΔFS| < 10⁻⁵)
+            FS = ${fx(best.Fb,3)}
+
+Σ(W·sinα) = ${fx(best.drv,1)} kN/m`)}
+${eq(`FS (${v.method==='bishop'?'Bishop':'Fellenius'}) = ${fx(FS,3)} ${ok?'≥':'<'} FS syarat ${fx(v.FSreq,2)}  → ${ok?'OK':'TIDAK OK'}`)}
+<details><summary>Tabel irisan lingkaran kritis</summary><div class="tw"><table><tr><th>#</th><th>b (m)</th><th>h (m)</th><th>W (kN/m)</th><th>α (°)</th><th>u (kPa)</th><th>W·sinα</th><th>mα</th><th>Tahanan Bishop</th></tr>${rows}</table></div></details>
+<p class="note">Asumsi: tanah homogen, bidang longsor lingkaran, tekanan pori lewat rasio ru, tanpa retak tarik, beban gempa, atau beban permukaan.</p>`;
+  return{FS,best,kpis:[['FS '+(v.method==='bishop'?'Bishop':'Fellenius'),fx(FS,3),'',ok?'ok':'bad'],['FS Bishop',fx(best.Fb,3),''],['FS Fellenius',fx(best.Ff,3),''],['Jari-jari kritis R',fx(best.R),'m']],steps,
+    cap:'Titik-titik = grid pusat lingkaran (warna gelap = FS rendah). Area berarsir = massa longsor kritis dengan irisannya.',
+    draw(c,W,Hh,C){
+      const x0=Math.min(gx0,best.xL)-0.2*Sx,x1=Math.max(gx1,best.xR)+0.2*Sx,y0=-Math.max(D,0.2*H)-0.15*H,T=fit(W,Hh,x0,x1,y0,gy1+0.1*Sx,14);
+      c.fillStyle=C.soil;c.beginPath();c.moveTo(0,Hh);c.lineTo(0,T.Y(0));c.lineTo(T.X(0),T.Y(0));c.lineTo(T.X(L),T.Y(H));c.lineTo(W,T.Y(H));c.lineTo(W,Hh);c.fill();
+      if(T.Y(-D)<Hh){c.fillStyle=C.soil2;c.fillRect(0,T.Y(-D),W,Hh);c.fillStyle=C.ink;c.fillText('lapisan keras',8,T.Y(-D)+14)}
+      const fm=FS,lo=hex(C.acc),hi=hex(C.bg);
+      for(const p of grid){if(p.F==null)continue;const t=Math.min(1,(p.F-fm)/(0.6*fm));c.fillStyle=mix(lo,hi,Math.sqrt(t));c.fillRect(T.X(p.xc)-3,T.Y(p.yc)-3,6,6)}
+      c.beginPath();const np=60;for(let i=0;i<=np;i++){const x=best.xL+(best.xR-best.xL)*i/np,y=best.yc-Math.sqrt(Math.max(0,best.R**2-(x-best.xc)**2));i?c.lineTo(T.X(x),T.Y(y)):c.moveTo(T.X(x),T.Y(y))}
+      c.lineTo(T.X(best.xR),T.Y(gy(best.xR)));if(best.xR>L)c.lineTo(T.X(L),T.Y(H));if(best.xL<0)c.lineTo(T.X(0),T.Y(0));c.closePath();
+      c.fillStyle=C.acc+'44';c.fill();c.strokeStyle=C.acc;c.lineWidth=2;c.stroke();c.lineWidth=0.6;
+      for(const z of best.S){const x=z.xm-z.b/2;line(c,T.X(x),T.Y(gy(x)),T.X(x),T.Y(best.yc-Math.sqrt(Math.max(0,best.R**2-(x-best.xc)**2))))}
+      c.strokeStyle=C.ink;c.lineWidth=1.5;c.beginPath();c.moveTo(0,T.Y(0));c.lineTo(T.X(0),T.Y(0));c.lineTo(T.X(L),T.Y(H));c.lineTo(W,T.Y(H));c.stroke();
+      c.strokeStyle=C.teal;c.lineWidth=1;c.setLineDash([4,4]);line(c,T.X(best.xc),T.Y(best.yc),T.X(best.xL),T.Y(gy(best.xL)));line(c,T.X(best.xc),T.Y(best.yc),T.X(best.xR),T.Y(gy(best.xR)));c.setLineDash([]);
+      c.fillStyle=C.teal;c.beginPath();c.arc(T.X(best.xc),T.Y(best.yc),5,0,7);c.fill();
+      c.fillStyle=C.ink;c.font='bold 13px system-ui';c.fillText('FS = '+fx(FS,3),T.X(best.xc)+9,T.Y(best.yc)-7);c.font='12px system-ui';
+      c.fillText('H = '+fx(H)+' m, β = '+fx(v.beta,1)+'°',T.X(L)+8,T.Y(H)+16);
+    }};
+}
+
+/* ================= 3. TEGANGAN BOUSSINESQ ================= */
+const stripSz=(q,B,x,z)=>{if(z<=1e-9)return Math.abs(x)<B/2?q:0;const a=Math.atan((x+B/2)/z),b=Math.atan((x-B/2)/z);return q/PI*((a-b)+Math.sin(a)*Math.cos(a)-Math.sin(b)*Math.cos(b))};
+function stressRun(v){
+  need(v.B>0&&v.zmax>0&&v.q>0,'q, B, zmax harus > 0');need(v.zq>=0,'z ≥ 0');
+  const{q,B}=v,a=Math.atan((v.xq+B/2)/Math.max(v.zq,1e-9)),b=Math.atan((v.xq-B/2)/Math.max(v.zq,1e-9)),s=stripSz(q,B,v.xq,v.zq);
+  let rows='';for(const k of[0.25,0.5,1,1.5,2,3,4,6]){const z=k*B,sb=stripSz(q,B,0,z);rows+=`<tr><td>${fx(k,2)}B = ${fx(z)} m</td><td>${fx(sb,1)}</td><td>${fx(sb/q,3)}</td><td>${fx(q*B/(B+z),1)}</td></tr>`}
+  const steps=`<h2>Langkah perhitungan — beban lajur (strip) fleksibel</h2>
+<h3>1. Rumus Boussinesq untuk beban lajur merata</h3>${eq(`θ1 = atan[(x + B/2)/z]      θ2 = atan[(x − B/2)/z]
+Δσz = (q/π)·[(θ1 − θ2) + sinθ1·cosθ1 − sinθ2·cosθ2]`)}
+<h3>2. Titik tinjau (x = ${fx(v.xq)} m, z = ${fx(v.zq)} m)</h3>${eq(`θ1 = ${fx(a,4)} rad (${fx(deg(a),1)}°)      θ2 = ${fx(b,4)} rad (${fx(deg(b),1)}°)
+Δσz = (${fx(q,1)}/π)·[${fx(a-b,4)} + ${fx(Math.sin(a)*Math.cos(a),4)} − (${fx(Math.sin(b)*Math.cos(b),4)})]
+    = ${fx(s,2)} kPa   (= ${fx(s/q,3)}·q)`)}
+<h3>3. Profil di bawah pusat pondasi</h3><div class="tw"><table><tr><th>Kedalaman z</th><th>Δσz Boussinesq (kPa)</th><th>Δσz / q</th><th>Metode 2V:1H (kPa)</th></tr>${rows}</table></div>
+<p class="note">Asumsi: tanah elastis, homogen, isotropis, setengah ruang; beban lajur panjang tak hingga. Metode 2:1 untuk lajur: Δσz = q·B/(B + z).</p>`;
+  return{s,kpis:[['Δσz di titik tinjau',fx(s,2),'kPa'],['Δσz / q',fx(s/q,3),''],['Δσz pusat, z = B',fx(stripSz(q,B,0,B),1),'kPa'],['Δσz pusat, z = 2B',fx(stripSz(q,B,0,2*B),1),'kPa']],steps,
+    cap:'Gelembung tekanan (pressure bulb): tiap pita warna = selang 0,1·q. Titik biru = titik tinjau.',
+    draw(c,W,H,C){
+      const xm=Math.max(2.5*B,Math.abs(v.xq)+B),T=fit(W,H,-xm,xm,-v.zmax,0.35*B,18),lo=hex(C.bg),hi=hex(C.acc),bs=4;
+      const px0=T.X(-xm),px1=T.X(xm),py0=T.Y(0),py1=T.Y(-v.zmax);
+      for(let px=px0;px<px1;px+=bs)for(let py=py0;py<py1;py+=bs){const r=stripSz(1,B,T.iX(px+bs/2),-T.iY(py+bs/2));c.fillStyle=mix(lo,hi,Math.min(1,Math.floor(r*10+1e-9)/10+0.05));c.fillRect(px,py,bs+0.5,bs+0.5)}
+      c.strokeStyle=C.ink;c.lineWidth=1.5;line(c,px0,py0,px1,py0);c.strokeRect(px0,py0,px1-px0,py1-py0);
+      c.fillStyle=C.mut;c.fillRect(T.X(-B/2),py0-8,B*T.s,8);c.strokeStyle=C.ink;c.lineWidth=1;
+      for(let i=0;i<=6;i++){const x=T.X(-B/2+B*i/6);line(c,x,py0-30,x,py0-9);line(c,x-3,py0-15,x,py0-9);line(c,x+3,py0-15,x,py0-9)}
+      c.fillStyle=C.ink;c.textAlign='center';c.fillText('q = '+fx(q,0)+' kPa, B = '+fx(B)+' m',T.X(0),py0-34);
+      for(const k of[0.8,0.6,0.4,0.2,0.1]){ // label pita di sumbu pusat
+        let zl=0,zh=v.zmax;if(stripSz(1,B,0,zh)>k)continue;for(let i=0;i<30;i++){const m=(zl+zh)/2;stripSz(1,B,0,m)>k?zl=m:zh=m}c.fillText(k.toFixed(1)+'q',T.X(0),T.Y(-zl)-3)}
+      c.textAlign='left';c.fillStyle=C.water;c.beginPath();c.arc(T.X(v.xq),T.Y(-v.zq),5,0,7);c.fill();c.fillStyle=C.ink;c.fillText(fx(s,1)+' kPa',T.X(v.xq)+8,T.Y(-v.zq)+4);
+      c.fillStyle=C.mut;for(let z=0;z<=v.zmax+1e-9;z+=niceStep(v.zmax))c.fillText(fx(z,1)+' m',px0+4,T.Y(-z)+(z?-3:12));
+    }};
+}
+
+/* ================= 4. PENURUNAN ================= */
+function rectCenter(q,B,L,z){if(z<=1e-9)return q;const m=B/2/z,n=L/2/z,a=m*m+n*n+1,b=m*m*n*n,r=2*m*n*Math.sqrt(a);let at=Math.atan2(r,a-b);return q*4/(4*PI)*(r/(a+b)*(a+1)/a+at)}
+function settleRun(v){
+  need(v.B>0&&v.L>0&&v.Hc>0&&v.e0>0&&v.cv>0&&v.Es>0,'B, L, Hc, e0, cv, Es harus > 0');need(v.zt>=v.Df,'Puncak lempung harus ≥ kedalaman pondasi Df');need(v.OCR>=1,'OCR ≥ 1');need(v.U>0&&v.U<100,'U harus 0–100 %');
+  const sv=z=>{const a=Math.min(z,v.zt);return v.g*Math.min(a,v.Dw)+v.gs*Math.max(0,a-v.Dw)+(z>v.zt?v.gc*(z-v.zt):0)-GW*Math.max(0,z-v.Dw)};
+  const n=10,h=v.Hc/n;let Sc=0,rows='';
+  for(let i=0;i<n;i++){const z=v.zt+(i+0.5)*h,s0=sv(z),ds=rectCenter(v.q,v.B,v.L,z-v.Df),sp=v.OCR*s0,sf=s0+ds;
+    need(s0>0,'Tegangan efektif awal ≤ 0 — periksa berat volume / muka air');
+    const s=sf<=sp?v.Cr*h/(1+v.e0)*Math.log10(sf/s0):v.Cr*h/(1+v.e0)*Math.log10(sp/s0)+v.Cc*h/(1+v.e0)*Math.log10(sf/sp);Sc+=s;
+    rows+=`<tr><td>${i+1}</td><td>${fx(z)}</td><td>${fx(s0,1)}</td><td>${fx(ds,1)}</td><td>${fx(sp,1)}</td><td>${sf<=sp?'OC (Cr)':v.OCR>1?'OC→NC':'NC (Cc)'}</td><td>${fx(s*1000,1)}</td></tr>`}
+  const Si=v.q*v.B*(1-v.nu**2)*v.Is/v.Es,Hdr=v.drain==='double'?v.Hc/2:v.Hc;
+  const TvU=U=>U<=60?PI/4*(U/100)**2:1.781-0.933*Math.log10(100-U),UTv=T=>T<=0.2827?Math.sqrt(4*T/PI)*100:100-10**((1.781-T)/0.933);
+  const Tv=TvU(v.U),t=Tv*Hdr*Hdr/v.cv,t95=TvU(95)*Hdr*Hdr/v.cv;
+  const steps=`<h2>Langkah perhitungan — penurunan pondasi</h2>
+<h3>1. Penurunan segera (elastis)</h3>${eq(`Si = q·B·(1 − ν²)·Is / Es
+   = ${fx(v.q,1)}·${fx(v.B)}·(1 − ${fx(v.nu,2)}²)·${fx(v.Is,2)} / ${fx(v.Es,0)}
+   = ${fx(Si*1000,1)} mm`)}
+<h3>2. Penurunan konsolidasi primer (lempung dibagi ${n} sub-lapis, h = ${fx(h)} m)</h3>${eq(`σ'0  = tegangan efektif awal di tengah sub-lapis
+Δσ   = 4·q·I(m,n),  m = (B/2)/z', n = (L/2)/z', z' = z − Df    [Boussinesq/Newmark, pusat persegi]
+σ'p  = OCR·σ'0
+NC  (σ'0 = σ'p)          : s = Cc·h/(1+e0)·log[(σ'0+Δσ)/σ'0]
+OC  (σ'0+Δσ ≤ σ'p)       : s = Cr·h/(1+e0)·log[(σ'0+Δσ)/σ'0]
+OC→NC (σ'0+Δσ > σ'p)     : s = Cr·h/(1+e0)·log(σ'p/σ'0) + Cc·h/(1+e0)·log[(σ'0+Δσ)/σ'p]`)}
+<div class="tw"><table><tr><th>#</th><th>z (m)</th><th>σ'0 (kPa)</th><th>Δσ (kPa)</th><th>σ'p (kPa)</th><th>Kondisi</th><th>s (mm)</th></tr>${rows}<tr class="hl"><td>Σ</td><td></td><td></td><td></td><td></td><td>Sc</td><td>${fx(Sc*1000,1)}</td></tr></table></div>
+<h3>3. Waktu konsolidasi (Terzaghi 1-D)</h3>${eq(`Hdr = ${v.drain==='double'?'Hc/2 (drainase ganda)':'Hc (drainase tunggal)'} = ${fx(Hdr)} m
+Tv  = (π/4)·U²  untuk U ≤ 60 %;   Tv = 1,781 − 0,933·log(100 − U%)  untuk U > 60 %
+Tv(U = ${fx(v.U,0)} %) = ${fx(Tv,3)}
+t   = Tv·Hdr² / cv = ${fx(Tv,3)}·${fx(Hdr)}² / ${fx(v.cv,2)} = ${fx(t,2)} tahun
+S(t) = Si + U·Sc = ${fx((Si+v.U/100*Sc)*1000,1)} mm`)}
+${eq(`S total = Si + Sc = ${fx(Si*1000,1)} + ${fx(Sc*1000,1)} = ${fx((Si+Sc)*1000,1)} mm`)}
+<p class="note">Asumsi: q = tekanan neto di dasar pondasi; lapisan di atas lempung satu jenis tanah; lempung jenuh; konsolidasi sekunder diabaikan; Is = faktor pengaruh (≈ 0,82 persegi kaku, 1,12 pusat persegi fleksibel).</p>`;
+  return{Sc,Si,kpis:[['Penurunan segera Si',fx(Si*1000,1),'mm'],['Konsolidasi Sc',fx(Sc*1000,1),'mm'],['Total',fx((Si+Sc)*1000,1),'mm'],['Waktu U = '+fx(v.U,0)+' %',fx(t,2),'tahun']],steps,
+    cap:'Kurva penurunan terhadap waktu (Si terjadi di t = 0, lalu konsolidasi). Titik = derajat konsolidasi yang ditinjau.',
+    draw(c,W,H,C){const pts=[];for(let i=0;i<=120;i++){const tt=t95*1.15*i/120;pts.push([tt,(Si+UTv(v.cv*tt/Hdr/Hdr)/100*Sc)*1000])}
+      plot(c,W,H,C,pts,'Waktu (tahun)','Penurunan (mm)',[[t,(Si+v.U/100*Sc)*1000]])}};
+}
+
+/* ================= 5. TEKANAN LATERAL ================= */
+function lateralRun(v){
+  need(v.H>0&&v.phi>=0&&v.phi<50,'H > 0, 0 ≤ φ < 50°');need(v.gs>GW,'γsat > 9,81');need(v.Dw>=0,'Dw ≥ 0');
+  const p=rad(v.phi),d=rad(v.delta),Ka=Math.tan(PI/4-p/2)**2,Kp=1/Ka,KaC=Math.cos(p)**2/(Math.cos(d)*(1+Math.sqrt(Math.sin(p+d)*Math.sin(p)/Math.cos(d)))**2);
+  const svf=z=>v.q+v.g*Math.min(z,v.Dw)+(v.gs-GW)*Math.max(0,z-v.Dw),pe=z=>Math.max(0,Ka*svf(z)-2*v.c*Math.sqrt(Ka)),pu=z=>GW*Math.max(0,z-v.Dw);
+  const n=500,dz=v.H/n;let Pe=0,Pw=0,M=0;for(let i=0;i<n;i++){const z=(i+0.5)*dz,a=pe(z)*dz,w=pu(z)*dz;Pe+=a;Pw+=w;M+=(a+w)*(v.H-z)}
+  const P=Pe+Pw,yb=P>0?M/P:0,zc=Math.max(0,(2*v.c/Math.sqrt(Ka)-v.q)/v.g);
+  const steps=`<h2>Langkah perhitungan — tekanan tanah aktif (Rankine)</h2>
+<h3>1. Koefisien tekanan tanah</h3>${eq(`Ka = tan²(45° − φ/2) = tan²(${fx(45-v.phi/2,1)}°) = ${fx(Ka,3)}
+Kp = tan²(45° + φ/2) = ${fx(Kp,3)}
+Ka Coulomb (dinding tegak, timbunan datar, δ = ${fx(v.delta,0)}°)
+   = cos²φ / {cosδ·[1 + √(sin(φ+δ)·sinφ / cosδ)]²} = ${fx(KaC,3)}`)}
+<h3>2. Tekanan pada kedalaman z</h3>${eq(`σ'v(z) = q + γ·z                     (z ≤ Dw)
+       = q + γ·Dw + (γsat − γw)·(z − Dw)   (z > Dw)
+σ'a(z) = Ka·σ'v − 2c·√Ka   (≥ 0, zona tarik diabaikan)
+u(z)   = γw·(z − Dw)
+Retak tarik: zc = (2c/√Ka − q)/γ = ${fx(zc)} m`)}
+${eq(`Di puncak  z = 0      : σ'a = ${fx(pe(0),1)} kPa
+Di dasar   z = ${fx(v.H)} m : σ'a = ${fx(pe(v.H),1)} kPa,  u = ${fx(pu(v.H),1)} kPa`)}
+<h3>3. Gaya resultan (integrasi diagram)</h3>${eq(`Pa (tanah, efektif) = ${fx(Pe,1)} kN/m
+Pw (air)            = ${fx(Pw,1)} kN/m
+P total             = ${fx(P,1)} kN/m
+Titik tangkap ȳ     = ${fx(yb)} m dari dasar dinding
+Momen guling di dasar = P·ȳ = ${fx(M,1)} kN·m/m`)}
+<p class="note">Asumsi: dinding tegak licin, timbunan datar, satu jenis tanah, kondisi aktif penuh. Nilai Coulomb hanya sebagai pembanding koefisien.</p>`;
+  return{Ka,P,kpis:[['Ka (Rankine)',fx(Ka,3),''],['P total',fx(P,1),'kN/m'],['Titik tangkap ȳ',fx(yb),'m'],['Momen guling',fx(M,1),'kN·m/m']],steps,
+    cap:'Diagram tekanan: oranye = tekanan tanah efektif, biru = tekanan air. Panah = resultan.',
+    draw(c,W,H,C){
+      const pm=Math.max(pe(v.H)+pu(v.H),1),pad=40,hs=(H-2*pad)/v.H,wx=W*0.3,ps=(W*0.55)/pm,Y=z=>pad+z*hs;
+      c.fillStyle=C.soil;c.fillRect(wx,Y(0),W-wx,H-Y(0));c.fillStyle=C.mut;c.fillRect(wx-18,Y(0),18,v.H*hs);
+      if(v.Dw<v.H){c.strokeStyle=C.water;c.setLineDash([6,4]);line(c,wx,Y(v.Dw),W,Y(v.Dw));c.setLineDash([]);c.fillStyle=C.water;c.fillText('▽ MAT',W-60,Y(v.Dw)-5)}
+      const poly=(fa,fb,col)=>{c.beginPath();for(let i=0;i<=60;i++){const z=v.H*i/60;c.lineTo(wx+fb(z)*ps,Y(z))}for(let i=60;i>=0;i--){const z=v.H*i/60;c.lineTo(wx+fa(z)*ps,Y(z))}c.closePath();c.fillStyle=col+'88';c.fill();c.strokeStyle=col;c.stroke()};
+      poly(()=>0,pe,C.acc);poly(pe,z=>pe(z)+pu(z),C.water);
+      c.strokeStyle=C.ink;c.lineWidth=1.5;line(c,wx,Y(0),W,Y(0));line(c,0,Y(v.H),W,Y(v.H));
+      const ya=Y(v.H-yb);c.strokeStyle=C.ink;c.lineWidth=2;line(c,wx+90,ya,wx+4,ya);line(c,wx+4,ya,wx+14,ya-6);line(c,wx+4,ya,wx+14,ya+6);c.lineWidth=1;
+      c.fillStyle=C.ink;c.fillText('P = '+fx(P,1)+' kN/m',wx+96,ya+4);c.fillText('H = '+fx(v.H)+' m',wx-80,Y(v.H/2));
+      c.fillText(fx(pe(v.H)+pu(v.H),1)+' kPa',wx+(pe(v.H)+pu(v.H))*ps-50,Y(v.H)+16);if(v.q>0)c.fillText('q = '+fx(v.q,0)+' kPa',wx+10,Y(0)-8);
+    }};
+}
+
+/* ================= DEFINISI MODUL ================= */
+const MODS={
+ bearing:{t:'Daya Dukung',h:'Daya dukung pondasi dangkal',d:'Terzaghi, Meyerhof, Hansen, Vesić — dengan koreksi muka air tanah.',run:bearingRun,f:[
+  {id:'method',l:'Metode',o:[['terzaghi','Terzaghi'],['meyerhof','Meyerhof'],['hansen','Hansen'],['vesic','Vesić']],v:'vesic'},
+  {id:'shape',l:'Bentuk pondasi',o:[['strip','Lajur (menerus)'],['square','Bujur sangkar'],['rect','Persegi panjang'],['circle','Lingkaran']],v:'square'},
+  ['B','Lebar / diameter B','m',2,0.1],['L','Panjang L (persegi panjang)','m',3,0.1],['Df','Kedalaman pondasi Df','m',1.5,0.1],
+  ['c','Kohesi c','kPa',10,1],['phi','Sudut geser φ','°',30,1],['g','Berat volume γ','kN/m³',18,0.5],['gs','Berat volume jenuh γsat','kN/m³',20,0.5],
+  ['Dw','Kedalaman muka air Dw','m',10,0.5],['FS','Faktor keamanan FS','–',3,0.5],['P','Beban kerja P (kN atau kN/m)','kN',800,50]]},
+ slope:{t:'Stabilitas Lereng',h:'Stabilitas lereng — metode irisan',d:'Bishop disederhanakan & Fellenius, pencarian otomatis lingkaran kritis.',run:slopeRun,f:[
+  {id:'method',l:'Metode',o:[['bishop','Bishop disederhanakan'],['fellenius','Fellenius (Ordinary)']],v:'bishop'},
+  ['H','Tinggi lereng H','m',10,0.5],['beta','Sudut lereng β','°',35,1],['c',"Kohesi c'",'kPa',10,1],['phi',"Sudut geser φ'",'°',25,1],['g','Berat volume γ','kN/m³',18,0.5],
+  ['ru','Rasio tekanan pori ru','–',0,0.05],['D','Lapisan keras di bawah kaki','m',5,0.5],['n','Jumlah irisan','–',30,5],['FSreq','FS syarat','–',1.5,0.1]]},
+ stress:{t:'Distribusi Tegangan',h:'Distribusi tegangan Boussinesq',d:'Pertambahan tegangan vertikal Δσz di bawah beban lajur merata.',run:stressRun,f:[
+  ['q','Beban merata q','kPa',100,10],['B','Lebar beban B','m',2,0.1],['zmax','Kedalaman gambar','m',8,1],['xq','Titik tinjau x (dari pusat)','m',0,0.1],['zq','Titik tinjau z','m',2,0.1]]},
+ settle:{t:'Penurunan',h:'Penurunan segera & konsolidasi',d:'Elastis + konsolidasi 1-D Terzaghi pada lapisan lempung, dengan kurva waktu.',run:settleRun,f:[
+  ['q','Tekanan neto pondasi q','kPa',100,10],['B','Lebar B','m',2,0.1],['L','Panjang L','m',2,0.1],['Df','Kedalaman pondasi Df','m',1,0.1],
+  ['g','γ tanah atas','kN/m³',17,0.5],['gs','γsat tanah atas','kN/m³',19,0.5],['Dw','Kedalaman muka air Dw','m',1,0.5],
+  ['zt','Kedalaman puncak lempung','m',3,0.5],['Hc','Tebal lempung Hc','m',4,0.5],['gc','γsat lempung','kN/m³',18,0.5],
+  ['e0','Angka pori awal e0','–',0.9,0.05],['Cc','Indeks kompresi Cc','–',0.3,0.01],['Cr','Indeks rekompresi Cr','–',0.05,0.01],['OCR','OCR','–',1,0.1],
+  ['cv','Koef. konsolidasi cv','m²/thn',2,0.1],{id:'drain',l:'Drainase',o:[['double','Ganda (atas & bawah)'],['single','Tunggal']],v:'double'},['U','Derajat konsolidasi U','%',90,5],
+  ['Es','Modulus elastisitas Es','kPa',15000,1000],['nu','Rasio Poisson ν','–',0.3,0.05],['Is','Faktor pengaruh Is','–',0.82,0.01]]},
+ lateral:{t:'Tekanan Lateral',h:'Tekanan tanah lateral pada dinding',d:'Rankine aktif dengan kohesi, beban merata, dan muka air; Coulomb sebagai pembanding.',run:lateralRun,f:[
+  ['H','Tinggi dinding H','m',5,0.5],['g','Berat volume γ','kN/m³',18,0.5],['gs','Berat volume jenuh γsat','kN/m³',20,0.5],['c','Kohesi c','kPa',0,1],['phi','Sudut geser φ','°',30,1],
+  ['q','Beban merata q','kPa',10,5],['Dw','Kedalaman muka air Dw','m',3,0.5],['delta','Gesekan dinding δ (Coulomb)','°',20,1]]}
+};
+
+/* ================= GAMBAR: UTILITAS ================= */
+function fit(W,H,x0,x1,y0,y1,pad=24){const s=Math.min((W-2*pad)/(x1-x0),(H-2*pad)/(y1-y0)),ox=(W-s*(x1-x0))/2,oy=(H-s*(y1-y0))/2;return{s,X:x=>ox+(x-x0)*s,Y:y=>H-oy-(y-y0)*s,iX:p=>x0+(p-ox)/s,iY:p=>y0+(H-oy-p)/s}}
+function line(c,a,b,d,e){c.beginPath();c.moveTo(a,b);c.lineTo(d,e);c.stroke()}
+const hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const mix=(a,b,t)=>`rgb(${a.map((x,i)=>Math.round(x+(b[i]-x)*t)).join(',')})`;
+function niceStep(r){const p=10**Math.floor(Math.log10(r/5)),m=r/5/p;return(m<1.5?1:m<3.5?2:m<7.5?5:10)*p}
+function plot(c,W,H,C,pts,xl,yl,marks){
+  const pl=58,pr=18,pt=18,pb=42,xm=Math.max(...pts.map(p=>p[0]))||1,ym=(Math.max(...pts.map(p=>p[1]))||1)*1.08,X=x=>pl+x/xm*(W-pl-pr),Y=y=>pt+y/ym*(H-pt-pb);
+  c.strokeStyle=C.line;c.fillStyle=C.mut;c.textAlign='center';
+  for(let x=0;x<=xm+1e-9;x+=niceStep(xm)){line(c,X(x),pt,X(x),H-pb);c.fillText(+x.toPrecision(3),X(x),H-pb+15)}
+  c.textAlign='right';for(let y=0;y<=ym+1e-9;y+=niceStep(ym)){line(c,pl,Y(y),W-pr,Y(y));c.fillText(+y.toPrecision(3),pl-6,Y(y)+4)}
+  c.textAlign='center';c.fillStyle=C.ink;c.fillText(xl,(pl+W-pr)/2,H-8);c.save();c.translate(14,(pt+H-pb)/2);c.rotate(-PI/2);c.fillText(yl+' ↓',0,0);c.restore();
+  c.strokeStyle=C.acc;c.lineWidth=2;c.beginPath();pts.forEach((p,i)=>i?c.lineTo(X(p[0]),Y(p[1])):c.moveTo(X(p[0]),Y(p[1])));c.stroke();c.lineWidth=1;
+  c.textAlign='left';for(const m of marks||[]){c.fillStyle=C.teal;c.beginPath();c.arc(X(m[0]),Y(m[1]),5,0,7);c.fill();c.fillStyle=C.ink;c.fillText(`${fx(m[0],2)} thn; ${fx(m[1],1)} mm`,X(m[0])+8,Y(m[1])-8)}
+}
+
+/* ================= UI ================= */
+if(typeof document!=='undefined'){
+  const $=id=>document.getElementById(id),vals={};let cur='bearing',res=null,tm;
+  for(const k in MODS){vals[k]={};for(const f of MODS[k].f)Array.isArray(f)?vals[k][f[0]]=f[3]:vals[k][f.id]=f.v;
+    const b=document.createElement('button');b.textContent=MODS[k].t;b.dataset.k=k;b.onclick=()=>show(k);$('nav').appendChild(b)}
+  function show(k){cur=k;const m=MODS[k];document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.k===k));$('mt').textContent=m.h;$('md').textContent=m.d;
+    $('form').innerHTML=m.f.map(f=>Array.isArray(f)?`<div class="fld"><label for="i_${f[0]}">${f[1]}</label><input type="number" id="i_${f[0]}" data-id="${f[0]}" value="${vals[k][f[0]]}" step="${f[4]}"><small>${f[2]}</small></div>`
+      :`<div class="fld"><label for="i_${f.id}">${f.l}</label><select id="i_${f.id}" data-id="${f.id}">${f.o.map(o=>`<option value="${o[0]}"${o[0]===vals[k][f.id]?' selected':''}>${o[1]}</option>`).join('')}</select></div>`).join('');
+    calc()}
+  $('form').addEventListener('input',e=>{const el=e.target,id=el.dataset.id;if(!id)return;vals[cur][id]=el.type==='number'?parseFloat(el.value):el.value;clearTimeout(tm);tm=setTimeout(calc,180)});
+  function calc(){
+    try{const v=vals[cur];for(const k in v)if(typeof v[k]==='number'&&!Number.isFinite(v[k]))throw new Error('Ada input yang kosong / bukan angka.');
+      res=MODS[cur].run(v);
+      $('kpis').innerHTML=res.kpis.map(k=>`<div class="kpi ${k[3]||''}"><small>${k[0]}</small><b>${k[1]}</b><i>${k[2]}</i></div>`).join('');$('steps').innerHTML=res.steps;$('cap').textContent=res.cap;
+    }catch(e){res=null;$('kpis').innerHTML='';$('cap').textContent='';$('steps').innerHTML=`<p class="err">${e.message}</p>`}
+    draw()}
+  function draw(){const cv=$('cv'),W=cv.clientWidth,H=Math.round(Math.min(480,Math.max(300,W*0.6))),dpr=window.devicePixelRatio||1;
+    cv.style.height=H+'px';cv.width=W*dpr;cv.height=H*dpr;const c=cv.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,W,H);if(!res)return;
+    const s=getComputedStyle(document.documentElement),g=n=>s.getPropertyValue(n).trim();
+    c.font='12px system-ui';c.lineWidth=1;c.textAlign='left';
+    res.draw(c,W,H,{ink:g('--ink'),mut:g('--mut'),line:g('--line'),soil:g('--soil'),soil2:g('--soil2'),acc:g('--acc'),teal:g('--teal'),water:g('--water'),bg:g('--panel')})}
+  window.addEventListener('resize',()=>{clearTimeout(tm);tm=setTimeout(draw,150)});
+  window.matchMedia('(prefers-color-scheme:dark)').addEventListener('change',draw);
+  show(cur);
+}
+</script>
+</body>
+</html>
